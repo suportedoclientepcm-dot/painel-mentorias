@@ -1,0 +1,44 @@
+name: Atualizar painel
+on:
+  schedule:
+    - cron: "0 */3 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+  cancel-in-progress: true
+jobs:
+  atualizar:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Instalar biblioteca de criptografia
+        run: pip install cryptography
+      - name: Buscar dados no Gestão Click
+        env:
+          GESTAOCLICK_ACCESS_TOKEN: ${{ secrets.GESTAOCLICK_ACCESS_TOKEN }}
+          GESTAOCLICK_SECRET_ACCESS_TOKEN: ${{ secrets.GESTAOCLICK_SECRET_ACCESS_TOKEN }}
+          SILENCIOSO: "1"
+        run: python3 gerar_dados.py
+      - name: Criptografar e montar o site
+        env:
+          DASHBOARD_SENHA: ${{ secrets.DASHBOARD_SENHA }}
+        run: |
+          python3 criptografar.py
+          cp index.html site/index.html
+          rm -f dados.json
+      - uses: actions/configure-pages@v5
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v4
