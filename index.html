@@ -113,11 +113,13 @@ const brl=n=>"R$ "+Math.round(n).toLocaleString("pt-BR");
 const MN=["jan","fev","mar","abr","mai","jun","jul","ago","set","out","nov","dez"];
 function pd(v){if(v==null||v==="")return"";if(typeof v==="number")return new Date(Math.round((v-25569)*864e5)).toISOString().slice(0,10);
  v=String(v).trim();let m=v.match(/^(\d{2})\/(\d{2})\/(\d{4})$/);if(m)return`${m[3]}-${m[2]}-${m[1]}`;return/^\d{4}-\d{2}-\d{2}/.test(v)?v.slice(0,10):""}
+const curKey=()=>{const n=new Date();return n.getFullYear()+"-"+String(n.getMonth()+1).padStart(2,"0")};
+function lastKey(){let mx="";const up=d=>{if(d&&String(d)>mx)mx=String(d)};S.p.forEach(p=>up(p[3]));S.m.forEach(r=>{up(r[6]);up(r[8])});S.r.forEach(r=>up(r[2]));return mx.slice(0,7)}
 function allM(){const ds=S.m.map(r=>r[5]).filter(Boolean).sort();if(!ds.length)return[];
- const a=new Date(ds[0]+"T00:00"),n=new Date();let out=[];let y=a.getFullYear(),m=a.getMonth();
- while(y<n.getFullYear()||(y===n.getFullYear()&&m<=n.getMonth())){out.push([y,m]);if(++m>11){m=0;y++}}return out}
+ const a=new Date(ds[0]+"T00:00"),c=curKey(),lk=lastKey(),end=lk>c?lk:c;let out=[],y=a.getFullYear(),m=a.getMonth();
+ while((y+"-"+String(m+1).padStart(2,"0"))<=end){out.push([y,m]);if(++m>11){m=0;y++}}return out}
 const key=([y,m])=>y+"-"+String(m+1).padStart(2,"0");
-function months(){return allM().filter(x=>{const k=key(x);return(!P.f||k>=P.f.slice(0,7))&&(!P.t||k<=P.t.slice(0,7))})}
+function months(){const c=curKey();return allM().filter(x=>{const k=key(x);return(!P.f||k>=P.f.slice(0,7))&&(P.t?k<=P.t.slice(0,7):k<=c)})}
 const iso=(y,m,d)=>`${y}-${String(m+1).padStart(2,"0")}-${String(d).padStart(2,"0")}`;
 const hj=()=>{const n=new Date();return iso(n.getFullYear(),n.getMonth(),n.getDate())};
 const ps=p=>p[5]==="Em aberto"&&p[3]&&p[3]<hj()?"Vencida":p[5];
@@ -142,7 +144,7 @@ const lbl={id:"lbl",afterDatasetsDraw(ch){const c=ch.ctx,f=ch.canvas.id==="c6"?b
  ch.getDatasetMeta(0).data.forEach((b,i)=>c.fillText(f(ch.data.datasets[0].data[i]),b.x+6,b.y));c.restore()}};
 const GR=["Black","Gold","Master Mind","Start"];
 function draw(){fillF();V=view();const d=calc(),L=d.lab;DD=d;
- if(!P.f&&!P.t){const a=allM();if(a.length){const z=a[a.length-1],mi=V.m.map(r=>r[5]).filter(Boolean).sort()[0];$("pf").value=mi||key(a[0])+"-01";$("pt").value=iso(z[0],z[1],new Date(z[0],z[1]+1,0).getDate())}}else{$("pf").value=P.f;$("pt").value=P.t}
+ if(!P.f&&!P.t){const a=months();if(a.length){const z=a[a.length-1],mi=V.m.map(r=>r[5]).filter(Boolean).sort()[0];$("pf").value=mi||key(a[0])+"-01";$("pt").value=iso(z[0],z[1],new Date(z[0],z[1]+1,0).getDate())}}else{$("pf").value=P.f;$("pt").value=P.t}
  if(!L.length){$("kpis").innerHTML="";$("grp").innerHTML="";$("info").textContent="Nenhum mês no período selecionado. Ajuste as datas.";Object.values(charts).forEach(c=>c.destroy());charts={};return}
  const tx=cv("--mut"),gd=cv("--bd"),[c1,c2,c3,c4,c5]=["--c1","--c2","--c3","--c4","--c5"].map(cv);
  Chart.defaults.color=tx;Chart.defaults.borderColor=gd;Chart.defaults.font.family="system-ui,sans-serif";
