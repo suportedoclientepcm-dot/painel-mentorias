@@ -134,6 +134,8 @@ def main():
             "nome": str(v["nome_cliente"]).strip(),
             "np": int(v.get("numero_parcelas") or 0),
             "v": num(v.get("valor_total")),
+            "d": dmy(v.get("data")),  # data da venda
+            "sv": str(v.get("nome_situacao") or "").strip(),  # situação da venda
             "g": grupo(a["GRUPO MENTORIA"]),
             "i": dmy(a.get("VIGÊNCIA INICIAL")),
             "f": dmy(a.get("VIGÊNCIA FINAL")),
@@ -203,7 +205,17 @@ def main():
                       num(x.get("valor_total") or x.get("valor")), st, liq])
     p.sort(key=lambda x: x[3])
 
-    # 6) Conferência de parcelas (vendas canceladas perdem parcelas futuras: é esperado)
+    # 6) Vendas (faturamento pela data da venda; o painel separa bruto e líquido)
+    vd = []
+    for c in C:
+        sv = c["sv"]
+        if c["s"] == "CANCELADA" and "cancel" not in sv.lower():
+            sv = f"{sv} (cancelada)".strip()
+        vd.append([c["cod"], c["nome"], c["n"], c["d"], c["v"],
+                   "Renovação" if c["t"] == "RENOVAÇÃO" else "Primeira compra", sv, c["g"]])
+    vd.sort(key=lambda x: x[3])
+
+    # 7) Conferência de parcelas (vendas canceladas perdem parcelas futuras: é esperado)
     nao_canc = [c for c in C if c["s"] != "CANCELADA"]
     bad = [c["n"] for c in nao_canc if c["np"] and len(por_venda.get(c["n"], [])) != c["np"]]
     canc_dif = sum(1 for c in C if c["s"] == "CANCELADA" and c["np"] and len(por_venda.get(c["n"], [])) != c["np"])
@@ -211,7 +223,7 @@ def main():
             f"no Contas a receber do que na venda"
             + (f" (nºs {', '.join(bad)})" if len(bad) <= 25 else "")) if bad else ""
 
-    dados = {"m": m, "r": r, "p": p, "ver": 2, "note": note,
+    dados = {"m": m, "r": r, "p": p, "v": vd, "ver": 3, "note": note,
              "geradoEm": datetime.datetime.now(FUSO_BR).isoformat(timespec="seconds")}
     with open("dados.json", "w", encoding="utf-8") as fh:
         json.dump(dados, fh, ensure_ascii=False, separators=(",", ":"))
