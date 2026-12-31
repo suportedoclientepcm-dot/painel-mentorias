@@ -17,6 +17,8 @@ import time
 import urllib.error
 import urllib.request
 
+import faturamentos
+
 BASE = "https://api.gestaoclick.com"
 HEADERS = {
     "Content-Type": "application/json",
@@ -223,7 +225,14 @@ def main():
             f"no Contas a receber do que na venda"
             + (f" (nºs {', '.join(bad)})" if len(bad) <= 25 else "")) if bad else ""
 
-    dados = {"m": m, "r": r, "p": p, "v": vd, "ver": 3, "note": note,
+    # 8) Faturamento informado pelos mentorados (aba "Evolução dos mentorados")
+    try:
+        fat = faturamentos.montar(C)
+    except Exception as e:
+        print(f"Faturamentos: falha {type(e).__name__}")
+        fat = {"linhas": [], "avisos": ["Não consegui montar os faturamentos nesta atualização."]}
+
+    dados = {"m": m, "r": r, "p": p, "v": vd, "fat": fat, "ver": 3, "note": note,
              "geradoEm": datetime.datetime.now(FUSO_BR).isoformat(timespec="seconds")}
     with open("dados.json", "w", encoding="utf-8") as fh:
         json.dump(dados, fh, ensure_ascii=False, separators=(",", ":"))
