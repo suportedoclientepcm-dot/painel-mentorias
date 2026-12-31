@@ -18,6 +18,7 @@ import re
 import time
 import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 
 FORMULARIOS = [("JOTFORM_CHAVE_1", "263615381127052"), ("JOTFORM_CHAVE_2", "263635770181056")]
@@ -64,17 +65,40 @@ def valor(texto):
     return round(v * {"mil": 1e3, "k": 1e3, "mi": 1e6, "milhao": 1e6, "milhoes": 1e6}.get(m[2], 1), 2)
 
 
-def respostas(chave, formulario):
+def pedido(caminho, chave, no_endereco=False):
+    """A chave vai no cabeçalho; no_endereco usa a outra forma prevista pelo Jotform."""
+    url = f"https://api.jotform.com/{caminho}"
+    cab = {"User-Agent": "dashboard-mentorias"}
+    if no_endereco:
+        url += ("&" if "?" in url else "?") + "apiKey=" + urllib.parse.quote(chave)
+    else:
+        cab["APIKEY"] = chave
+    with urllib.request.urlopen(urllib.request.Request(url, headers=cab), timeout=60) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def diagnostico(chave):
+    """Diz por que a chave foi recusada, sem mostrar a chave."""
+    formato = "formato esperado" if re.fullmatch(r"[0-9a-f]{32}", chave) else f"formato diferente ({len(chave)} caracteres)"
+    try:
+        pedido("user", chave, True)
+        return formato + ", chave válida mas sem acesso a este formulário"
+    except urllib.error.HTTPError as e:
+        return f"{formato}, chave recusada ({e.code})"
+    except Exception as e:
+        return f"{formato}, {type(e).__name__}"
+
+
+def respostas(chave, formulario, no_endereco=False):
     saida, inicio = [], 0
     while True:
-        url = f"https://api.jotform.com/form/{formulario}/submissions?limit={POR_PAGINA}&offset={inicio}"
-        req = urllib.request.Request(url, headers={"APIKEY": chave, "User-Agent": "dashboard-mentorias"})
         for tentativa in range(4):
             try:
-                with urllib.request.urlopen(req, timeout=60) as r:
-                    lote = json.loads(r.read().decode("utf-8"))["content"]
+                lote = pedido(f"form/{formulario}/submissions?limit={POR_PAGINA}&offset={inicio}", chave, no_endereco)["content"]
                 break
             except urllib.error.HTTPError as e:
+                if e.code == 401 and not no_endereco:
+                    return respostas(chave, formulario, True)
                 if e.code in (400, 401, 403, 404) or tentativa == 3:
                     raise
                 time.sleep(3 * (tentativa + 1))
@@ -154,7 +178,8 @@ def montar(contratos):
             except Exception as e:
                 falhas.append(type(e).__name__)
         if R is None:
-            print(f"Jotform, conta {nome[-1]}: falhas {', '.join(falhas)}")
+            print(f"Jotform, conta {nome[-1]}: falhas {', '.join(falhas)}"
+                  + (f" | {diagnostico(chaves[nome])}" if chaves[nome] else ""))
             if not chaves[nome]:
                 avisos.append(f"Falta o segredo {nome} no GitHub: as respostas dessa conta não entraram.")
             elif falhas[0] in ("401", "403"):
