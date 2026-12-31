@@ -147,7 +147,7 @@ body.lock main,body.lock header .btns{display:none}
 #a-coletar .ev-note{margin-bottom:12px}
 #a-coletar [data-draw]{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));column-gap:28px}
 #a-coletar .ev-more{grid-column:1/-1;justify-self:start}
-.ev-a .ev-note{margin-bottom:12px}.ev-tg{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:var(--cds-gap-md) 28px;margin-top:14px}
+.ev-a .ev-note{margin-bottom:12px}.ev-tg{margin-top:14px}
 .ev-sh{margin:0 0 8px;font-size:var(--cds-font-size-body);font-weight:650;color:var(--pcm)}
 .ev-li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;padding:9px 0;border-top:1px solid var(--color-border-line)}
 .ev-li span:nth-child(2){font-variant-numeric:tabular-nums;white-space:nowrap}
@@ -215,8 +215,8 @@ body.lock main,body.lock header .btns{display:none}
 </section>
 <section id="acoes-sec"><h2 class="ev-h" id="acoes-t">O que fazer agora</h2>
 <div class="ev-c" id="a-grupo"><h3 class="ev-h">Trocar de grupo</h3>
-<p class="ev-note">BLACK é para quem fatura menos de <span data-draw="limite">—</span> por mês, e GOLD para quem fatura a partir disso, pela média dos últimos 3 meses. MASTER MIND não entra: a análise é individual.</p>
-<div class="ev-tg"><div><h4 class="ev-sh">De BLACK para GOLD</h4><div data-draw="troca" data-para="GOLD" data-source="trocas"></div></div><div><h4 class="ev-sh">De GOLD para BLACK</h4><div data-draw="troca" data-para="BLACK" data-source="trocas"></div></div></div></div>
+<p class="ev-note">Mentorados do BLACK que já faturam <span data-draw="limite">—</span> ou mais por mês, pela média dos últimos 3 meses, e por isso têm perfil de GOLD.</p>
+<div class="ev-tg"><h4 class="ev-sh">De BLACK para GOLD</h4><div data-draw="troca" data-para="GOLD" data-source="trocas"></div></div></div>
 <div class="ev-a">
 <div class="ev-c" id="a-renovar"><h3 class="ev-h">Oferecer renovação ou upgrade</h3><p class="ev-note">Cresceu mais de 10% e a vigência acaba em até 90 dias.</p><div data-draw="lista" data-a="renovar" data-source="acoes"></div></div>
 <div class="ev-c" id="a-ligar"><h3 class="ev-h">Precisam de atenção</h3><p class="ev-note">Fatura menos do que antes de entrar, ou caiu mais de 10% nos últimos 3 meses contra os 3 anteriores.</p><div data-draw="lista" data-a="ligar" data-source="acoes"></div></div>
@@ -688,16 +688,16 @@ dash.calc('renov_resumo', {title: 'Resumo das renovações', description: 'Media
   return [{renovaram: renovacoes.length, medidas: medidas.length, cresceram: medidas.filter((x) => x.primeira > 0).length, primeira: p.v, depois: d.v, nDepois: d.n}];
 }});
 const LIMITE = 200000;
-dash.calc('trocas', {title: 'Troca de grupo', description: 'BLACK com média a partir de R$ 200 mil e GOLD com média abaixo disso, nos últimos 3 meses.', inputs: ['clientes', 'serie_todos'], fn: (clientes, serie) => {
+dash.calc('trocas', {title: 'Troca de grupo', description: 'BLACK com média a partir de R$ 200 mil nos últimos 3 meses.', inputs: ['clientes', 'serie_todos'], fn: (clientes, serie) => {
   const m = [].concat(dash.params().mentoria || []);
   const dados = serie.filter((s) => s.valor !== null);
   const ref = Math.max(...dados.map((s) => s.n));
-  return clientes.filter((c) => (c.mentoria === 'BLACK' || c.mentoria === 'GOLD') && (!m.length || m.includes(c.mentoria))).map((c) => {
+  return clientes.filter((c) => c.mentoria === 'BLACK' && (!m.length || m.includes(c.mentoria))).map((c) => {
     const u = dados.filter((s) => s.cliente === c.cliente && s.n > ref - 3);
     const media = u.length ? u.reduce((t, s) => t + s.valor, 0) / u.length : null;
     return {cliente: c.cliente, mentoria: c.mentoria, tipo: c.tipo, media, meses: u.map((s) => s.mes).join(', '), qtd: u.length, medido: c.crescimento !== null,
-      para: media === null ? null : media >= 200000 ? 'GOLD' : 'BLACK'};
-  }).filter((c) => c.para && c.para !== c.mentoria).sort((a, b) => Math.abs(b.media - 200000) - Math.abs(a.media - 200000));
+      para: media !== null && media >= 200000 ? 'GOLD' : null};
+  }).filter((c) => c.para).sort((a, b) => b.media - a.media);
 }});
 dash.calc('ficha', {title: 'Mentorado escolhido', description: 'Resultado do mentorado da ficha.', inputs: ['evolucao', 'renovacoes'], fn: (evolucao, renovacoes) => {
   const c = dash.params().cliente;
