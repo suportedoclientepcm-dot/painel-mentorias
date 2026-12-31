@@ -17,6 +17,7 @@ import os
 import re
 import time
 import unicodedata
+import urllib.error
 import urllib.request
 
 FORMULARIOS = [("JOTFORM_CHAVE_1", "263615381127052"), ("JOTFORM_CHAVE_2", "263635770181056")]
@@ -73,6 +74,10 @@ def respostas(chave, formulario):
                 with urllib.request.urlopen(req, timeout=60) as r:
                     lote = json.loads(r.read().decode("utf-8"))["content"]
                 break
+            except urllib.error.HTTPError as e:
+                if e.code in (400, 401, 403, 404) or tentativa == 3:
+                    raise
+                time.sleep(3 * (tentativa + 1))
             except Exception:
                 if tentativa == 3:
                     raise
@@ -133,16 +138,29 @@ def montar(contratos):
     except ValueError:
         return {"linhas": [], "avisos": ["O segredo LISTA_MENTORADOS está incompleto. Cole o arquivo inteiro de novo."]}
     avisos, porCodigo = [], {}
+    chaves = {n: os.environ.get(n, "").strip() for n, _ in FORMULARIOS}
     for nome, formulario in FORMULARIOS:
-        chave = os.environ.get(nome, "").strip()
-        if not chave:
-            avisos.append(f"Falta o segredo {nome} no GitHub: as respostas dessa conta não entraram.")
-            continue
-        try:
-            R = respostas(chave, formulario)
-        except Exception as e:
-            print(f"Jotform ({nome}): falha {type(e).__name__}")
-            avisos.append(f"Não consegui ler as respostas da conta {nome[-1]} do Jotform nesta atualização.")
+        # tenta primeiro a chave da própria conta e depois a outra, caso tenham sido trocadas
+        R, falhas = None, []
+        for n in [nome] + [x for x in chaves if x != nome]:
+            if not chaves[n]:
+                falhas.append("vazia")
+                continue
+            try:
+                R = respostas(chaves[n], formulario)
+                break
+            except urllib.error.HTTPError as e:
+                falhas.append(str(e.code))
+            except Exception as e:
+                falhas.append(type(e).__name__)
+        if R is None:
+            print(f"Jotform, conta {nome[-1]}: falhas {', '.join(falhas)}")
+            if not chaves[nome]:
+                avisos.append(f"Falta o segredo {nome} no GitHub: as respostas dessa conta não entraram.")
+            elif falhas[0] in ("401", "403"):
+                avisos.append(f"O Jotform não aceitou a chave {nome} (erro {falhas[0]}). Crie uma chave nova na conta {nome[-1]} e troque o segredo.")
+            else:
+                avisos.append(f"Não consegui ler as respostas da conta {nome[-1]} do Jotform nesta atualização (erro {falhas[0]}).")
             continue
         # da mais antiga para a mais nova: se a pessoa responder de novo, vale a última
         for x in sorted(R, key=lambda x: str(x.get("created_at"))):
@@ -162,6 +180,12 @@ def montar(contratos):
         o = {"cliente": nome, "mentoria": grupo, "tipo": "Renovação" if tipo == "R" else "Primeira compra",
              "inicio": i, "fim": f, "inicioAnterior": ia}
         achou = porNome.get(simples(nome), [])
+        if not achou:  # nome completado no Gestão Click: mesmas palavras e mesma vigência
+            partes = set(simples(nome).split())
+            iguais = [L for n, L in porNome.items() if partes <= set(n.split()) and any(c["i"] == i for c in L)]
+            if len(iguais) == 1:
+                achou = iguais[0]
+                o["cliente"] = achou[-1]["nome"]
         if not achou:
             sem.append(nome)
         if not atualizar(o, achou):
