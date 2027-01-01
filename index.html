@@ -226,7 +226,7 @@ body.lock main,body.lock header .btns{display:none}
 <p class="ev-note">Linha: mentorado mediano. Faixa: a metade central do grupo. Cada um é comparado com o próprio mês antes de entrar, e a curva para quando menos da metade informou.</p>
 <div class="ev-ch" data-draw="curva" data-source="curva"></div></section>
 <section class="ev-c" id="ranking"><div class="ev-hd"><h2 class="ev-h" id="ranking-t">Quem mais cresceu</h2><label class="ev-mu">Ordenar por <select class="dash-select" id="f-ordem"><option value="crescimento">Crescimento</option><option value="ganho">Ganho em R$</option><option value="ultimo">Último mês</option><option value="hoje">Média recente</option><option value="fim">Fim da vigência</option></select></label></div>
-<p class="ev-note">Média recente é a média dos meses informados entre os 3 últimos da coleta, e o crescimento é calculado com ela. Clique em um mentorado para abrir a ficha dele.</p>
+<p class="ev-note">Média recente é a média dos meses informados entre os 3 últimos da coleta, e o crescimento é calculado com ela. Período usado agora: <b data-draw="v" data-source="referencia" data-field="periodo" data-row="0">—</b>. Clique em um mentorado para abrir a ficha dele.</p>
 <div class="ev-tw"><table class="ev-tb" data-source="evolucao"><thead><tr><th data-field="cliente">Mentorado</th><th class="ev-n" data-field="base">Antes</th><th class="ev-n" data-field="ultimo">Último mês</th><th class="ev-n" data-field="hoje">Média recente</th><th class="ev-n" data-field="crescimento">Crescimento</th><th data-field="situacao">Situação</th><th data-field="fim">Fim da vigência</th></tr></thead><tbody data-draw="tabela"></tbody></table></div></section>
 <section class="ev-c" id="renovacoes"><h2 class="ev-h" id="renov-t">Quem renovou: a primeira mentoria e a atual</h2>
 <p class="ev-note"><span data-draw="v" data-source="renov_resumo" data-field="medidas">—</span> de <span data-draw="v" data-source="renov_resumo" data-field="renovaram">—</span> renovações já informaram o bastante para medir a primeira mentoria.</p>
@@ -243,6 +243,7 @@ body.lock main,body.lock header .btns{display:none}
 <li>Antes: o mês anterior à entrada na mentoria. Para quem renovou, o mês anterior à primeira mentoria, então o crescimento soma as duas.</li>
 <li>Último mês: o valor que o mentorado informou no mês mais recente.</li>
 <li>Média recente: a média dos valores informados nos 3 meses mais recentes da coleta. Quando só 1 ou 2 desses meses foram pedidos, a média usa só eles. Usar a média evita que um mês forte, como o da Black Friday, infle o resultado.</li>
+<li>Um mês novo só entra nas médias quando pelo menos metade dos mentorados que já responderam, entre os ativos naquele mês, informar esse valor. Até lá, ele aparece na ficha de quem informou, mas não muda as médias.</li>
 <li>Entra na conta quem informou o mês de antes e pelo menos um dos 3 meses mais recentes.</li>
 <li>Crescendo: mais de 10% acima do mês de antes. Caindo: mais de 10% abaixo. Entre os dois, estável.</li>
 <li>Os valores são informados pelos próprios mentorados. Eles mostram o crescimento durante a mentoria, não provam que foi só por causa dela.</li></ul></details>
@@ -609,17 +610,34 @@ dash.calc('serie_todos', {title: 'Faturamentos informados', description: 'Um val
   }
   return out;
 }});
-dash.calc('clientes', {title: 'Resultado por cliente', description: 'Antes, hoje, crescimento e vigência de cada cliente.', inputs: ['primeira', 'renovacao', 'serie_todos'], fn: (primeira, renovacao, serie) => {
+dash.calc('referencia', {title: 'Período das médias', description: 'Os 3 meses usados nas médias. O último é o mês mais recente informado por pelo menos metade dos mentorados que já responderam e estavam com a mentoria ativa nele.', inputs: ['primeira', 'renovacao', 'serie_todos'], fn: (primeira, renovacao, serie) => {
+  const M = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
+  const fim = new Map([...primeira, ...renovacao].map((r) => [r.cliente, r.fim]));
+  const dados = serie.filter((s) => s.valor !== null), entrada = new Map();
+  for (const s of serie) entrada.set(s.cliente, Math.min(s.n, entrada.get(s.cliente) ?? s.n));
+  const responderam = [...new Set(dados.map((s) => s.cliente))];
+  for (const n of [...new Set(dados.map((s) => s.n))].sort((a, b) => b - a)) {
+    const dia1 = Math.floor(n / 12) + '-' + String(n % 12 + 1).padStart(2, '0') + '-01';
+    const informou = new Set(dados.filter((s) => s.n === n).map((s) => s.cliente));
+    const devem = responderam.filter((c) => informou.has(c) || (entrada.get(c) <= n && (!fim.get(c) || fim.get(c) >= dia1)));
+    if (informou.size >= devem.length / 2) {
+      const t = (k) => M[k % 12] + '/' + String(Math.floor(k / 12)).slice(2);
+      return [{n, periodo: t(n - 2) + ' a ' + t(n), informados: informou.size, pedidos: devem.length}];
+    }
+  }
+  return [];
+}});
+dash.calc('clientes', {title: 'Resultado por cliente', description: 'Antes, hoje, crescimento e vigência de cada cliente.', inputs: ['primeira', 'renovacao', 'serie_todos', 'referencia'], fn: (primeira, renovacao, serie, referencia) => {
   const media = (a) => (a.length ? a.reduce((s, x) => s + x.valor, 0) / a.length : null);
   const dados = serie.filter((s) => s.valor !== null);
-  const ref = Math.max(...dados.map((s) => s.n));
+  const ref = referencia.length ? referencia[0].n : -Infinity;
   const h = new Date(), hoje0 = Date.UTC(h.getFullYear(), h.getMonth(), h.getDate());
   const deRenovacao = new Set(renovacao);
   return [...primeira, ...renovacao].map((r) => {
     const s = dados.filter((x) => x.cliente === r.cliente);
     const b = s.find((x) => x.k === 0);
     const base = b && b.valor > 0 ? b.valor : null;
-    const rec = s.filter((x) => x.k > 0 && x.n > ref - 3);
+    const rec = s.filter((x) => x.k > 0 && x.n > ref - 3 && x.n <= ref);
     const hoje = media(rec);
     const u = rec[rec.length - 1];
     const antes3 = media(s.filter((x) => x.k > 0 && x.n <= ref - 3 && x.n > ref - 6));
@@ -664,16 +682,16 @@ dash.calc('acoes', {title: 'Próximas ações', description: 'Quem abordar e por
   por('coletar', c.filter((x) => x.crescimento === null && perto(x)).sort((a, b) => a.dias - b.dias));
   return out;
 }});
-dash.calc('renovacoes', {title: 'Renovações: primeira mentoria e atual', description: 'Crescimento de quem renovou, separado por mentoria, nas mentorias escolhidas.', inputs: ['renovacao', 'serie_todos'], fn: (renovacao, serie) => {
+dash.calc('renovacoes', {title: 'Renovações: primeira mentoria e atual', description: 'Crescimento de quem renovou, separado por mentoria, nas mentorias escolhidas.', inputs: ['renovacao', 'serie_todos', 'referencia'], fn: (renovacao, serie, referencia) => {
   const m = [].concat(dash.params().mentoria || []);
-  const ref = Math.max(...serie.filter((s) => s.valor !== null).map((s) => s.n));
+  const ref = referencia.length ? referencia[0].n : -Infinity;
   const dia = /^\d{4}-\d\d-\d\d/;
   return renovacao.filter((r) => dia.test(r.inicioAnterior || '') && dia.test(r.inicio || '') && (!m.length || m.includes(r.mentoria))).map((r) => {
     const s = serie.filter((x) => x.cliente === r.cliente && x.valor !== null);
     const b = s.find((x) => x.k === 0 && x.valor > 0), base = b ? b.valor : null;
     const p = s.filter((x) => x.fase === 'Primeira mentoria');
     const aoRenovar = p.length ? p[p.length - 1].valor : null;
-    const a = s.filter((x) => x.fase === 'Mentoria atual' && x.n > ref - 3);
+    const a = s.filter((x) => x.fase === 'Mentoria atual' && x.n > ref - 3 && x.n <= ref);
     const atual = a.length ? a.reduce((t, x) => t + x.valor, 0) / a.length : null;
     const em = (k) => { const x = p.find((y) => y.k === k); return base && x ? x.valor / base - 1 : null; };
     return {cliente: r.cliente, mentoria: r.mentoria, tipo: 'Renovação', base, aoRenovar, primeira: base && aoRenovar !== null ? aoRenovar / base - 1 : null,
@@ -688,12 +706,12 @@ dash.calc('renov_resumo', {title: 'Resumo das renovações', description: 'Media
   return [{renovaram: renovacoes.length, medidas: medidas.length, cresceram: medidas.filter((x) => x.primeira > 0).length, primeira: p.v, depois: d.v, nDepois: d.n}];
 }});
 const LIMITE = 200000;
-dash.calc('trocas', {title: 'Troca de grupo', description: 'BLACK com média a partir de R$ 200 mil nos últimos 3 meses.', inputs: ['clientes', 'serie_todos'], fn: (clientes, serie) => {
+dash.calc('trocas', {title: 'Troca de grupo', description: 'BLACK com média a partir de R$ 200 mil nos últimos 3 meses.', inputs: ['clientes', 'serie_todos', 'referencia'], fn: (clientes, serie, referencia) => {
   const m = [].concat(dash.params().mentoria || []);
   const dados = serie.filter((s) => s.valor !== null);
-  const ref = Math.max(...dados.map((s) => s.n));
+  const ref = referencia.length ? referencia[0].n : -Infinity;
   return clientes.filter((c) => c.mentoria === 'BLACK' && (!m.length || m.includes(c.mentoria))).map((c) => {
-    const u = dados.filter((s) => s.cliente === c.cliente && s.n > ref - 3);
+    const u = dados.filter((s) => s.cliente === c.cliente && s.n > ref - 3 && s.n <= ref);
     const media = u.length ? u.reduce((t, s) => t + s.valor, 0) / u.length : null;
     return {cliente: c.cliente, mentoria: c.mentoria, tipo: c.tipo, media, meses: u.map((s) => s.mes).join(', '), qtd: u.length, medido: c.crescimento !== null,
       para: media !== null && media >= 200000 ? 'GOLD' : null};
